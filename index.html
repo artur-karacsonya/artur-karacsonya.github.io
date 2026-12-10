@@ -122,6 +122,11 @@ p{margin:0}
 .count{margin-top:0;color:var(--soft);font-size:15px;text-align:center;text-shadow:0 1px 6px rgba(0,0,0,.6)}
 .count b{color:#fff}
 /* lists */
+.filled{width:100%;max-width:440px;background:rgba(13,24,54,.62);border:1px solid rgba(255,255,255,.16);border-radius:18px;padding:8px 10px 10px;text-align:center}
+.filled h3{margin:0 0 6px;font-size:14px;font-weight:700;color:#fff}
+.filled .nm{display:flex;flex-wrap:wrap;gap:5px;justify-content:center}
+.filled span{font-size:13px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.14);color:rgba(255,255,255,.55);white-space:nowrap}
+.filled span.ok{background:#2f9e55;color:#fff}
 .panel{width:100%;max-width:440px;flex:0 1 auto;min-height:0;max-height:62vh;display:flex;flex-direction:column;background:rgba(13,24,54,.62);border-radius:24px;border:1px solid rgba(255,255,255,.16);overflow:hidden}
 .list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px;overscroll-behavior:contain}
 .item{display:flex;gap:12px;align-items:center;min-height:56px;padding:10px;border-radius:16px;background:rgba(255,255,255,.08);margin-bottom:8px}
@@ -329,6 +334,7 @@ p{margin:0}
 
 <!-- 6. My wishlist -->
 <section class="scr mid" id="s-mine">
+  <div class="filled" id="filled"></div>
   <p class="sub">Ezt a listát csak az látja, aki téged húzott (meg Artúr 🐾).</p>
   <div class="panel"><div class="list" id="mList"><div class="spin"></div></div></div>
   <button class="btn" id="addWish">＋ Új kívánság</button>
@@ -757,12 +763,14 @@ const DB = (function(){
   const L = { get:k => JSON.parse(lsGet("artur-t-" + k) || "[]"), set:(k, v) => lsSet("artur-t-" + k, JSON.stringify(v)) };
   if (!ok) return {
     wishes:async o => L.get("w").filter(w => w.owner === o),
+    owners:async () => L.get("w").map(w => ({ owner:w.owner })),
     saveWish:async w => { const a = L.get("w"); const id = w.id || String(Date.now()); const i = a.findIndex(x => x.id === id); const r = { ...w, id, owner:S.me, at:Date.now() }; i >= 0 ? a[i] = r : a.push(r); L.set("w", a); },
     delWish:async id => L.set("w", L.get("w").filter(x => x.id !== id)),
     scores:async () => L.get("s"),
     saveScore:async sc => { const a = L.get("s"); const i = a.findIndex(x => x.key === S.me); if (i >= 0){ a[i].best = Math.max(a[i].best, sc); a[i].games++; } else a.push({ key:S.me, best:sc, games:1 }); L.set("s", a); }
   };
   return {
+    owners:() => get("artur_wishes?select=owner"),
     wishes:o => get("artur_wishes?select=*&owner=eq." + encodeURIComponent(o) + "&order=at.asc"),
     saveWish:w => rpc("artur_save_wish", { p_key:S.me, p_pin:S.pin, p_id:w.id || "", p_title:w.title || "", p_url:w.url || "", p_note:w.note || "", p_img:w.img || "" }),
     delWish:id => rpc("artur_delete_wish", { p_key:S.me, p_pin:S.pin, p_id:id }),
@@ -783,8 +791,14 @@ async function renderGift(){
   } catch(e){ L.innerHTML = `<div class="empty">Most nem sikerült betölteni a listát. Ellenőrizd a netet, és próbáld újra.<br><br><button class="btn alt" onclick="renderGift()">Újra</button></div>`; }
 }
 let mine = [];
+async function renderFilled(){
+  const F = $("filled");
+  try { const has = new Set((await DB.owners()).map(r => r.owner));
+    F.innerHTML = `<h3>Már írt kívánságot (${Object.keys(NAMES).filter(k => has.has(k)).length}/${Object.keys(NAMES).length}):</h3><div class="nm">` + Object.keys(NAMES).map(k => `<span class="${has.has(k) ? "ok" : ""}">${has.has(k) ? "✓ " : ""}${esc(NAMES[k])}</span>`).join("") + "</div>";
+  } catch(e){ F.innerHTML = ""; }
+}
 async function renderMine(){
-  const L = $("mList"); L.innerHTML = '<div class="spin"></div>';
+  const L = $("mList"); L.innerHTML = '<div class="spin"></div>'; renderFilled();
   try { mine = await DB.wishes(S.me);
     L.innerHTML = mine.length ? mine.map(w => wishHTML(w, true)).join("") : `<div class="empty"><img src="${IMG.cSleep}" alt="">Még üres a listád.<br>Nyomd meg lent az <b>＋ Új kívánság</b> gombot, és írd be, minek örülnél!</div>`;
   } catch(e){ L.innerHTML = `<div class="empty">Most nem sikerült betölteni. Ellenőrizd a netet, és próbáld újra.<br><br><button class="btn alt" onclick="renderMine()">Újra</button></div>`; }
@@ -838,13 +852,13 @@ $("logout").onclick = () => { lsSet("artur-pin", null); S.me = S.d = S.pin = nul
 /* ---------- Game: "Artúr halászik" — 3 rounds of 1 minute, each faster, with its own music ---------- */
 const GI = { fish:["🐟", 10], mouse:["🐭", 15], cheese:["🧀", 20], chicken:["🍗", 25], lobster:["🦞", 50], cuc:["🥒", -30], beer:["🍺", -30] };
 const ROUNDS = [{ speed:1, spawn:.85, bpm:112 }, { speed:1.4, spawn:.6, bpm:134 }, { speed:1.85, spawn:.42, bpm:158 }];
-const RLEN = 60;
+const RLEN = 30;
 const G = { on:false, raf:0, round:0 };
 const sprites = {};
 function sprite(ch, px){ const k = ch + px; if (sprites[k]) return sprites[k]; const c = document.createElement("canvas"); c.width = c.height = px*1.3; const x = c.getContext("2d"); x.font = px + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(ch, c.width/2, c.height/2 + px*.06); return sprites[k] = c; }
 const catImg = new Image(); catImg.src = IMG.faceSoft;
 const catImg2 = new Image(); catImg2.src = IMG.meowSoft;
-const RULES = "3 kör, mindegyik 1 perc, és körről körre gyorsabban esnek a dolgok.<br>Húzd az ujjad jobbra-balra, és kapd el őket Artúrral!";
+const RULES = "3 kör, mindegyik fél perc, és körről körre gyorsabban esnek a dolgok.<br>Húzd az ujjad jobbra-balra, és kapd el őket Artúrral!";
 function gameEnter(){
   pauseMainMusic();
   $("gOver").classList.add("on"); $("goTitle").textContent = "Artúr halászik"; $("goSub").innerHTML = RULES; $("gStart").textContent = "Játék indítása";
