@@ -126,6 +126,7 @@ p{margin:0}
 .filled{width:100%;max-width:440px;background:rgba(13,24,54,.62);border:1px solid rgba(255,255,255,.16);border-radius:18px;padding:8px 10px 10px;text-align:center}
 .filled h3{margin:0 0 6px;font-size:14px;font-weight:700;color:#fff}
 .filled .nm{display:flex;flex-wrap:wrap;gap:5px;justify-content:center}
+.filled .row{display:flex;gap:5px;justify-content:center}
 .filled span{font-size:13px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.14);color:rgba(255,255,255,.55);white-space:nowrap}
 .filled span.ok{background:#2f9e55;color:#fff}
 .panel{width:100%;max-width:440px;flex:0 1 auto;min-height:0;max-height:62vh;display:flex;flex-direction:column;background:rgba(13,24,54,.62);border-radius:24px;border:1px solid rgba(255,255,255,.16);overflow:hidden}
@@ -797,8 +798,27 @@ async function renderFilled(){
   const F = $("filled");
   try { const has = new Set((await DB.owners()).map(r => r.owner));
     F.innerHTML = `<h3>Már írt kívánságot (${Object.keys(NAMES).filter(k => has.has(k)).length}/${Object.keys(NAMES).length}):</h3><div class="nm">` + Object.keys(NAMES).map(k => `<span class="${has.has(k) ? "ok" : ""}">${has.has(k) ? "✓ " : ""}${esc(NAMES[k])}</span>`).join("") + "</div>";
+    balanceFilled();
   } catch(e){ F.innerHTML = ""; }
 }
+function balanceFilled(){
+  const box = document.querySelector("#filled .nm"); if (!box) return;
+  const chips = [...box.querySelectorAll("span")]; box.querySelectorAll(".row").forEach(r => r.remove()); chips.forEach(c => box.appendChild(c));
+  box.style.flexDirection = ""; const tops = new Set(chips.map(c => c.offsetTop)); let rows = tops.size; if (rows < 2) return;
+  const gap = 5, W = box.clientWidth, w = chips.map(c => c.offsetWidth), total = w.reduce((a, b) => a + b, 0) + gap*(w.length - 1);
+  for (; rows <= 3; rows++){
+    let best = null; const n = w.length, lim = rows**n;
+    for (let m = 0; m < lim; m++){
+      const g = Array.from({ length:rows }, () => []); let x = m; for (let i = 0; i < n; i++){ g[x % rows].push(i); x = Math.floor(x/rows); }
+      if (g.some(a => !a.length)) continue;
+      const ws = g.map(a => a.reduce((t, i) => t + w[i], 0) + gap*(a.length - 1)), mx = Math.max(...ws);
+      if (mx > W) continue; const sc = mx - Math.min(...ws);
+      if (!best || sc < best.sc - .5) best = { sc, g };
+    }
+    if (best){ box.style.flexDirection = "column"; box.style.alignItems = "center"; best.g.sort((a, b) => a[0] - b[0]).forEach(a => { const r = document.createElement("div"); r.className = "row"; a.forEach(i => r.appendChild(chips[i])); box.appendChild(r); }); return; }
+  }
+}
+addEventListener("resize", () => { if (S.scr === "s-mine") balanceFilled(); });
 async function renderMine(){
   const L = $("mList"); L.innerHTML = '<div class="spin"></div>'; renderFilled();
   try { mine = await DB.wishes(S.me);
