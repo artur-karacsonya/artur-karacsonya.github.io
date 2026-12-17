@@ -1,1 +1,3 @@
-# artur-karacsonya.github.io
+# Artúr karácsonya
+
+Karácsonyi ajándékhúzó oldal: https://artur-karacsonya.github.io/
